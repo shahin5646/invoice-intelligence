@@ -34,3 +34,7 @@ backend/evals/private/
 .DS_Store
 Thumbs.db
 *.log
+
+# Internal planning and build docs
+docs/
+PLAN.md
