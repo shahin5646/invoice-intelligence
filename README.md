@@ -1,68 +1,114 @@
-# DocInt — Document Intelligence for Invoices
+# DocInt: invoice extraction with a human in the loop
 
-**Problem it solves:** Accounts teams still re-type invoice data into Excel or accounting software by hand, which is slow and error-prone. DocInt automates PDF and scan intake into schema-validated JSON, highlights source evidence on the page for human review, and exports only approved documents to CSV, styled Excel (`.xlsx`), and a transactional accounting outbox.
+DocInt reads invoices (PDFs, scans and phone photos) and turns them into **validated, structured data**. A person reviews anything doubtful, and **only approved invoices are exported** to CSV, Excel or an accounting import. The first tax pack is **Bangladesh VAT** (Mushak 6.3, BDT, 13-digit BIN).
 
----
+Built with **LangGraph + LangChain**, **FastAPI**, **PostgreSQL**, **React** and OpenAI-compatible models. Status: **v0.1, demo-complete**. See [Honest scope](#honest-scope).
 
-## How It Works (`Upload -> Read -> Extract -> Validate -> Review -> Export`)
-
-1. **Ingest & deduplicate:** PDFs and scan images (`PDF`, `PNG`, `JPG`, `TIFF`, `WebP`) upload via presigned S3 URLs (`ContentLength`-signed) to SeaweedFS. Tenant-scoped SHA-256 deduplication skips duplicate files, and `POST /documents/{id}/complete` enforces size/page/pixel caps, antivirus checks (`basic` EICAR or `clamd`), and PDF password unlocking (`PASSWORD_REQUIRED`).
-2. **Preprocess & read:** OpenCV cleans and deskews scan images (`cleanup_scan`). Digital PDFs read their embedded text layer (`pypdf` / `pdfplumber`) directly; scanned PDFs and photos run in an isolated OCR subprocess (`ocr_worker`) using **`RapidOCR` (`ONNXRuntime`)** for English (`2.46s/page` median) with `PaddleOCR` (`bn` fallback) and `Tesseract` fallback.
-3. **Classify & schema extraction:** Documents are classified (`invoice`, `bank_statement`, `contract`, `non_invoice`), extracted via an OpenAI-compatible LLM into a strict `Pydantic` schema (`InvoiceRaw`) with `[0, 1]` bounding-box evidence citations (`EVIDENCE_MISMATCH` checks), and normalized across currencies, decimal dates (`V22` soft ambiguity flag on `GENERIC`), and tax rates.
-4. **Deterministic validation:** Core rules (`V01`–`V22`, `C01`–`C02`, including `V14` business-key duplicate checks) and active jurisdiction rules (**`BD-VAT` `B01`–`B07`**, `GENERIC` fallback; `IN-GST` rules exist in code/unit tests and are not yet selected by `detect_jurisdiction`) run before review.
-5. **Human-in-the-loop review:** Reviewers inspect flagged fields alongside highlighted bounding boxes in the React UI (single review, batch review at `/review?batch=ID`, level-2 approver routing on duplicate business keys, and `non_invoice` handling). Every extraction, correction, and decision is recorded in an append-only PostgreSQL `audit_log`.
-6. **Approved-only export & accounting sync:** Only `APPROVED` documents export to formula-safe CSV and multi-sheet `.xlsx` (`Approved` summary with `#,##0.00` formatting, frozen header, auto-filter + `Line Items` sheet) and enqueue into an idempotent PostgreSQL transactional outbox (`TallyPrime` XML, `Zoho Books`, or dry-run).
+![DocInt Upload Workspace](Screenshots/landingpage.png)
 
 ---
 
-## Architecture
+## The problem
+
+Accounts teams still retype invoice data into Excel or accounting software. It is slow, and a wrong total or VAT figure goes unnoticed until later. Fully automatic extraction is risky, because a model can read a number wrongly and sound sure about it.
+
+## What DocInt does
 
 ```mermaid
 flowchart LR
-  UI["React UI (Upload / Review / Batch / Queue)"] --> API["FastAPI API"]
-  UI -- "Presigned PUT (ContentLength signed)" --> S3["SeaweedFS (S3)"]
-  API --> PG[("PostgreSQL 16 (RLS + Job Queue + Outbox + Checkpoints)")]
-  W["LangGraph Worker"] --> PG
-  W --> S3
-  W --> OCR["ocr_worker (RapidOCR / PaddleOCR / Tesseract)"]
-  W -- "Egress Guard (Q4)" --> LLM["OpenAI-Compatible LLM"]
-  PUB["Outbox Publisher"] --> PG
-  PUB -- "Allow-listed Sink" --> SINK["TallyPrime / Zoho Books / Dry-run"]
+  A["Upload<br/>PDF, scan, photo"] --> B["Read<br/>text layer or OCR"]
+  B --> C["Extract<br/>LLM into a fixed schema"]
+  C --> D["Validate<br/>totals + VAT rules"]
+  D --> E["Human review<br/>evidence boxes on the page"]
+  E -->|approved only| F["CSV / Excel / Tally outbox"]
 ```
 
----
+1. **Upload** one file or a batch. Duplicates are detected by file hash.
+2. **Read** the text layer of a digital PDF, or run OCR on scans and photos.
+3. **Extract** supplier, BIN, invoice number, date, line items, VAT and total into a strict schema. Each value is tied to where it appears on the page.
+4. **Validate** with deterministic rules that do not use the model: totals add up, VAT matches the rate, BIN format, Mushak title, duplicate invoices.
+5. **Review** in the browser, single or as a batch list. Reviewers approve, reject, or override a hard flag with a written reason. Duplicates need a second approver.
+6. **Export** approved invoices only. Tally entries go through a transactional outbox, so each is sent once.
 
-## Tech Stack
+### Screenshots
 
-- **Backend & Workflow:** Python 3.14 (`backend`), FastAPI, LangGraph (PostgreSQL checkpointer), Pydantic, Psycopg 3
-- **OCR & Vision Cleanup:** Isolated `ocr_worker` (Python 3.12/3.13) with `RapidOCR` (`ONNXRuntime`), `PaddleOCR` (`bn` fallback), `Tesseract` fallback, OpenCV, `pypdf` / `pdfplumber` / `pypdfium2`
-- **Database & Storage:** PostgreSQL 16 (Row-Level Security, DB-backed job queue with `SKIP LOCKED`, transactional outbox, append-only `audit_log`), SeaweedFS (S3-compatible)
-- **Frontend:** React, TypeScript, Vite, Tailwind CSS, Vitest, `oxlint`
-- **Testing & CI:** Pytest (unit + Postgres/SeaweedFS integration), Vitest, Ruff, `oxlint`, GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml))
+| Stage | View |
+|---|---|
+| **1. Batch upload & live processing** | ![Batch Upload and Processing](Screenshots/batch_uploading_processing.png) |
+| **2. Review queue & status filters** | ![Review Queue](Screenshots/Review_queue.png) |
+| **3. Side-by-side field review & approval** | ![Approval Editorial View](Screenshots/approval_editorial_page.png) |
+| **4. Full batch overview** | ![All Batches Overview](Screenshots/all.png) |
 
----
+## Engineering decisions worth a look
 
-## Quick Start
+- **A person approves; the model proposes.** Auto-approval is off. The batch list can approve clean rows, but never rows with hard flags or duplicates.
+- **Rules are separate from the model.** BD-VAT rules are plain code with tests, so a wrong model answer is caught by something that cannot be talked out of it.
+- **A fixed graph, not a free-roaming agent.** The steps are a LangGraph state machine with pause and resume for review, and retries with a dead-letter queue.
+- **Real documents stay local by default.** An egress guard refuses to send any non-synthetic document to a remote model unless the owner allows that host. It fails closed and is tested.
+- **Untrusted files are parsed in a sandbox.** PDF and image parsing run in a separate process, and a test enforces that the worker never imports those parsers.
+- **Measured, not assumed.** The OCR engine was changed after a benchmark showed the original was slow in inference, not in start-up (see Results).
+- **Honest numbers.** Every metric below says what it was measured on.
 
-- **5-minute demo (no LLM API keys required):** Uses `LLM_PROVIDER=fake` and `OCR_MODE=digital` on the `18` synthetic samples in `docint/data/samples/`.
-  ```bash
-  cd docint
-  cp .env.demo.example .env
-  docker compose --profile demo up -d
-  ```
-- **Local dev & full guide:** See [docint/README.md](docint/README.md), [docint/CONTRIBUTING.md](docint/CONTRIBUTING.md), and [docint/SECURITY.md](docint/SECURITY.md).
-- **Run full checks:**
-  ```powershell
-  cd docint
-  .\scripts\check.ps1
-  ```
+## Results
 
----
+| What | Result | Measured on |
+|---|---|---|
+| Automated tests | 357 backend, 49 frontend, lint clean. They run with no network and no model. | local, `scripts/check.ps1` |
+| OCR speed | **2.46 s/page** median (RapidOCR) vs **36.73 s/page** (PaddleOCR, PP-OCRv6 medium) | 21 real images and 1 scanned PDF, 3 warm repeats, i7-12700, English only |
+| OCR text check | 58 of 59 critical values found in the OCR text | 15 dev invoices; **labels not yet hand-checked**; measures OCR, not extraction |
+| End-to-end speed | **5.0 s** median, **7.4 s** p95 per document; 3 workers gave 2.35x faster wall time | 21 synthetic documents, real model |
+| Extraction accuracy | **42 of 75 critical fields (56%)** in the first model comparison | 15 dev invoices of unknown source; labels unchecked; later fixes not re-measured on real invoices |
+| Synthetic checks | 90/90 critical fields, 12/12 planted rule errors caught | generated data scored against itself; **not an accuracy claim** |
 
-## Measured Baseline & Honest Scope
+There is **no accuracy claim on real Bangladeshi invoices yet**. That is why the human review step exists.
 
-- **Automated verification (`docint/scripts/check.ps1`):** `357` hermetic backend tests (`pytest -m "not injection"`), `49` frontend tests (`11` Vitest files, `0` `oxlint` warnings/errors), Ruff clean, and `90/90` critical fields + `12/12` rule-detection replay gate on synthetic fixtures.
-- **OCR benchmark (`i7-12700`, `12` cores / `20` threads, `15.78 GB` RAM; `21` real images + `1` scanned PDF, `3` warm repeats):**
-  - `RapidOCR` (`3.10.1` + `onnxruntime==1.32.0`): **`2.46s/page` median** (`1.50s–2.50s/page` warm), `8/8` critical-token recall on overlapping `dev_v0.jsonl` files and `58/59` (`98.3%`) across `15` unchecked `dev_v0.jsonl` files (vs `36.73s/page` median on `PaddleOCR` `PP-OCRv6_medium`).
-- **Synthetic end-to-end timing (`21` synthetic docs = `18` PDFs + `3` scan PNGs, `gpt-5.4-mini-2026-03-17`, synthetic — not a resume accuracy metric):** `WORKER_SLOTS=1`: `5.00s` median / `7.41s` p95 (`113.6s` wall); `WORKER_SLOTS=3`: `48.39s` wall (`2.35x` speedup).
-- **Not yet evaluated / out of scope for v0.1:** `50`-invoice real frozen test set, Bengali OCR (`bn`/`en+bn` is untested), live TallyPrime XML round-trip, live `clamd` malware daemon integration, and real-model confidence calibration for non-demo bulk approval.
+## Honest scope
+
+Not done or not tested:
+- A 50-invoice real test set, and Bengali OCR (only English was measured).
+- Export against a real TallyPrime install.
+- Malware scanning beyond a built-in test signature. The ClamAV integration is tested with mocks only.
+- Production-grade login. The current auth is for demo and development.
+- Field confidence on the real-model path. Because it does not exist yet, row and bulk approve in the list work in demo mode only; real documents are reviewed one by one.
+- Some BD-VAT details are marked unverified and need a VAT practitioner: the buyer-BIN rule, whether SD applies before VAT, and the fiscal-device QR format.
+
+## Try it in 5 minutes
+
+Needs Docker. The demo uses a fake model that recognises the 18 synthetic sample invoices, so it needs **no API key** and sends nothing anywhere. It shows a permanent DEMO banner.
+
+```powershell
+cd docint
+docker compose --env-file .env.demo.example --profile demo up -d
+```
+
+Open http://localhost:5173. The admin password is generated on first start and printed once in the API log (see [docint/README.md](docint/README.md)). Upload the files in `data/samples/`, review them, approve, and export.
+
+For development, run `scripts\dev.ps1`, and `scripts\check.ps1` for lint, tests and the evaluation gate.
+
+## Tech stack
+
+Python 3.14, FastAPI, LangGraph (Postgres checkpointer), LangChain structured output, Pydantic; PostgreSQL 16 (row-level security, job queue, outbox, audit log); SeaweedFS (S3-compatible); RapidOCR / ONNX Runtime with Tesseract and PaddleOCR fallbacks, OpenCV; React, TypeScript, Vite, Tailwind, Vitest.
+
+## Repository layout
+
+```
+docint/
+  backend/
+    ocr_worker/ isolated OCR process
+                API, LangGraph worker, rules, exports, tests, evals
+  frontend/     React app
+  data/samples/ 18 synthetic invoices + 3 scan PNGs (demo and tests)
+  scripts/      dev, check, backup
+```
+
+## What is next
+
+1. Replace the confidence rule with an evidence-based "clean" rule and measure its precision on labelled invoices.
+2. Collect 50 permitted real invoices and 20 Bengali or bilingual ones, then measure real accuracy and Bengali OCR.
+3. Test the export against a real TallyPrime.
+4. Real authentication, retention rules and quotas for a hosted version.
+
+## License and contact
+
+License: not yet chosen (see [docint/LICENSE.TODO](docint/LICENSE.TODO)).  
+Built by Shahin · [Portfolio](https://shahin-ai-engineer.vercel.app/) · Email: shahinok1912@gmail.com · [LinkedIn](https://linkedin.com/in/shahin-5646-diu)
