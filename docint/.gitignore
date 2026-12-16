@@ -1,0 +1,36 @@
+# Environments / secrets
+.env
+.env.*
+!.env.example
+!.env.demo.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Node
+node_modules/
+*.tsbuildinfo
+pnpm-debug.log*
+
+# Documents: real invoices are never committed
+/data/inbox/*
+!/data/inbox/.gitkeep
+/data/objects/*
+/data/samples/*
+!/data/samples/.gitkeep
+backend/evals/results/
+backend/evals/private/
+
+# IDE / OS / logs
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

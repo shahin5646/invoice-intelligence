@@ -1,0 +1,14 @@
+[project]
+name = "docint-ocr-worker"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "onnxruntime==1.32.0",
+    "paddleocr==3.8.0",
+    "paddlepaddle==3.3.1",
+    "rapidocr==3.10.1",
+]
+
+[tool.uv]
+add-bounds = "exact"
+exclude-newer = "7 days"

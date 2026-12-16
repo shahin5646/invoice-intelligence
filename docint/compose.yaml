@@ -1,0 +1,119 @@
+# No literal credentials here; supply POSTGRES_PASSWORD, S3_ACCESS_KEY, S3_SECRET_KEY, AUTH_SECRET
+# via caller environment or .env. AUTH_PASSWORD is optional in demo (generated & printed once if unset).
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: docint
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d docint"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    command: "server -dir=/data -filer -s3 -s3.port=8333 -s3.ip.bind=0.0.0.0"
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+    ports: ["127.0.0.1:8333:8333"]
+    volumes: [seaweeddata:/data]
+
+  clamd:
+    profiles: ["demo", "prod"]
+    image: clamav/clamav:1.4
+    ports: ["127.0.0.1:3310:3310"]
+    volumes: [clamavdata:/var/lib/clamav]
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  api:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_started
+    command: ["sh", "-c", "alembic upgrade head && python -m app.storage && exec python -m app.api.main"]
+    environment:
+      ENVIRONMENT: demo
+      LLM_PROVIDER: fake
+      OCR_MODE: digital
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/docint
+      S3_ENDPOINT_URL: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT_URL: http://127.0.0.1:8333
+      S3_BUCKET: docint
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+      S3_REGION: us-east-1
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      AUTH_USERNAME: ${AUTH_USERNAME:-admin}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-}
+      AUTH_TENANT_ID: ${AUTH_TENANT_ID:-00000000-0000-0000-0000-000000000001}
+      BULK_APPROVE_ENABLED: ${BULK_APPROVE_ENABLED:-true}
+      MAX_FILES_PER_BATCH: ${MAX_FILES_PER_BATCH:-50}
+      ALLOWED_ORIGINS: http://127.0.0.1:5173,http://localhost:5173
+    ports: ["127.0.0.1:8000:8000"]
+
+  worker:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_started
+    restart: on-failure
+    command: ["python", "-m", "app.jobs.worker"]
+    environment:
+      ENVIRONMENT: demo
+      LLM_PROVIDER: fake
+      OCR_MODE: digital
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/docint
+      S3_ENDPOINT_URL: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT_URL: http://127.0.0.1:8333
+      S3_BUCKET: docint
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+      S3_REGION: us-east-1
+
+  publisher:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: on-failure
+    command: ["python", "-m", "app.jobs.publisher"]
+    environment:
+      ENVIRONMENT: demo
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/docint
+      TALLY_URL: ""
+
+  frontend:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: http://127.0.0.1:8000
+    depends_on: [api]
+    ports: ["127.0.0.1:5173:8080"]
+
+volumes:
+  pgdata:
+  seaweeddata:
+  clamavdata:

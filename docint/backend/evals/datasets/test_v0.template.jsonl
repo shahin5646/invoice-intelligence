@@ -1,0 +1,1 @@
+{"id": "R01", "file": "R01.pdf", "scenario": "TBD", "synthetic": false, "expected_rules": [], "fields": {"supplier_name": null, "supplier_tax_id": null, "invoice_number": null, "invoice_date": null, "currency": null, "grand_total": null}, "line_items": []}

@@ -1,0 +1,6 @@
+# pnpm settings for this app. pnpm 11 and later read these only from here, not from .npmrc.
+# Block package versions younger than 7 days (value is in minutes). Defends against
+# the window in which a newly published release turns out to be malicious or gets pulled.
+# If a fresh package is really needed, add it to minimumReleaseAgeExclude and say why
+# in the commit. Don't lower the threshold.
+minimumReleaseAge: 10080

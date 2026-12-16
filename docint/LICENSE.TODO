@@ -1,0 +1,6 @@
+TODO: Owner must choose an OSI-approved licence (e.g. Apache-2.0 or MIT) before open-source publication.
+
+Before replacing this file with `LICENSE`:
+1. Confirm licence choice (Apache-2.0 or MIT).
+2. Audit `backend/pyproject.toml`, `backend/uv.lock`, `backend/ocr_worker/`, `frontend/package.json`, and Docker base images for compatibility (PyMuPDF AGPL is already avoided; PaddleOCR is Apache-2.0).
+3. Add the chosen licence text as `LICENSE` and remove `LICENSE.TODO`.

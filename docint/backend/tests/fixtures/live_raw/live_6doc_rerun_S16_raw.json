@@ -1,0 +1,173 @@
+{
+  "document_kind": {
+    "value": "TAX INVOICE",
+    "evidence": [
+      "p1.2"
+    ]
+  },
+  "supplier_name": {
+    "value": "Sample Supplier 16 (fictional)",
+    "evidence": [
+      "p1.3"
+    ]
+  },
+  "supplier_tax_id": {
+    "value": "000000000101",
+    "evidence": [
+      "p1.5"
+    ]
+  },
+  "supplier_pan": {
+    "value": null,
+    "evidence": []
+  },
+  "buyer_name": {
+    "value": "Sample Buyer (fictional)",
+    "evidence": [
+      "p1.4"
+    ]
+  },
+  "buyer_tax_id": {
+    "value": "0000000000202",
+    "evidence": [
+      "p1.6"
+    ]
+  },
+  "invoice_number": {
+    "value": "SYN/26-27/0016",
+    "evidence": [
+      "p1.7"
+    ]
+  },
+  "invoice_date": {
+    "value": "02/11/2026",
+    "evidence": [
+      "p1.8"
+    ]
+  },
+  "due_date": {
+    "value": null,
+    "evidence": []
+  },
+  "place_of_supply": {
+    "value": null,
+    "evidence": []
+  },
+  "reverse_charge": {
+    "value": null,
+    "evidence": []
+  },
+  "currency": {
+    "value": "BDT",
+    "evidence": [
+      "p1.9",
+      "p1.13"
+    ]
+  },
+  "secondary_currency": {
+    "value": null,
+    "evidence": []
+  },
+  "exchange_rate": {
+    "value": null,
+    "evidence": []
+  },
+  "line_items": [
+    {
+      "description": {
+        "value": "Sample goods",
+        "evidence": [
+          "p1.11"
+        ]
+      },
+      "item_code": {
+        "value": null,
+        "evidence": []
+      },
+      "quantity": {
+        "value": "4",
+        "evidence": [
+          "p1.11"
+        ]
+      },
+      "rate": {
+        "value": "500.00",
+        "evidence": [
+          "p1.11"
+        ]
+      },
+      "discount": {
+        "value": "0.00",
+        "evidence": [
+          "p1.11"
+        ]
+      },
+      "taxable_value": {
+        "value": "2,000.00",
+        "evidence": [
+          "p1.11"
+        ]
+      },
+      "tax_rate": {
+        "value": null,
+        "evidence": []
+      },
+      "amount": {
+        "value": null,
+        "evidence": []
+      }
+    }
+  ],
+  "subtotal": {
+    "value": null,
+    "evidence": []
+  },
+  "discount_total": {
+    "value": null,
+    "evidence": []
+  },
+  "other_charges": {
+    "value": null,
+    "evidence": []
+  },
+  "tax_lines": [
+    {
+      "label": {
+        "value": "VAT 15%",
+        "evidence": [
+          "p1.12"
+        ]
+      },
+      "rate": {
+        "value": "15%",
+        "evidence": [
+          "p1.12"
+        ]
+      },
+      "amount": {
+        "value": "300.00",
+        "evidence": [
+          "p1.12"
+        ]
+      }
+    }
+  ],
+  "round_off": {
+    "value": null,
+    "evidence": []
+  },
+  "grand_total": {
+    "value": "BDT 2,300.00",
+    "evidence": [
+      "p1.13"
+    ]
+  },
+  "amount_in_words": {
+    "value": null,
+    "evidence": []
+  },
+  "bank_account": {
+    "value": null,
+    "evidence": []
+  }
+}
